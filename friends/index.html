@@ -1,320 +1,46 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-
 <head>
-    <meta charset="UTF-8">
-<meta name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0">
-<meta http-equiv="X-UA-Compatible" content="ie=edge">
-
-    <meta name="author" content="G1en">
-
-
-
-    <meta name="description" content="默认生成的一句话">
-
-
-
-<title>friends | G1en&#39;s Blog</title>
-
-
-
-    <link rel="icon" href="/favicon.ico">
-
-
-
-
-    <!-- stylesheets list from _config.yml -->
-    
-    <link rel="stylesheet" href="/css/style.css">
-    
-
-
-
-    <!-- scripts list from _config.yml -->
-    
-    <script src="/js/script.js"></script>
-    
-    <script src="/js/tocbot.min.js"></script>
-    
-
-
-
-    
-    
-        
-    
-
-
-<meta name="generator" content="Hexo 8.1.1"></head>
-
-<body>
-    <script>
-        // this function is used to check current theme before page loaded.
-        (() => {
-            const pagebody = document.getElementsByTagName('body')[0]
-
-            function setTheme(status) {
-
-                if (status === 'dark') {
-                    window.sessionStorage.theme = 'dark'
-                    pagebody.classList.add('dark-theme');
-
-                } else if (status === 'light') {
-                    window.sessionStorage.theme = 'light'
-                    pagebody.classList.remove('dark-theme');
-                }
-            };
-
-            setTheme(window.sessionStorage.theme)
-        })();
-    </script>
-
-    <div class="wrapper">
-        <header>
-    <nav class="navbar">
-        <div class="container">
-            <div class="navbar-header header-logo"><a href="/">G1en&#39;s Blog</a></div>
-            <div class="menu navbar-right">
-                
-                <a class="menu-item" href="/archives">Posts</a>
-                
-                <a class="menu-item" href="/categories">Categories</a>
-                
-                <a class="menu-item" href="/tags">Tags</a>
-                
-                <a class="menu-item" href="/about">About</a>
-                
-                <a class="menu-item" href="/friends">Friends</a>
-                
-                
-                <input id="switch_default" type="checkbox" class="switch_default">
-                <label for="switch_default" class="toggleBtn"></label>
-            </div>
-        </div>
-    </nav>
-
-    
-    <nav class="navbar-mobile" id="nav-mobile">
-        <div class="container">
-            <div class="navbar-header">
-                <div>
-                    <a href="/">G1en&#39;s Blog</a><a id="mobile-toggle-theme">·&nbsp;Light</a>
-                </div>
-                <div class="menu-toggle" onclick="mobileBtn()">
-                    <svg class="menu-icon" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24"><path fill="currentColor" d="M4.5 17.27q-.213 0-.356-.145T4 16.768t.144-.356t.356-.143h15q.213 0 .356.144q.144.144.144.357t-.144.356t-.356.143zm0-4.77q-.213 0-.356-.144T4 11.999t.144-.356t.356-.143h15q.213 0 .356.144t.144.357t-.144.356t-.356.143zm0-4.77q-.213 0-.356-.143Q4 7.443 4 7.23t.144-.356t.356-.143h15q.213 0 .356.144T20 7.23t-.144.356t-.356.144z"/></svg>
-                    <svg class="close-icon" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24"><!-- Icon from Material Symbols Light by Google - https://github.com/google/material-design-icons/blob/master/LICENSE --><path fill="currentColor" d="m12 12.708l-5.246 5.246q-.14.14-.344.15t-.364-.15t-.16-.354t.16-.354L11.292 12L6.046 6.754q-.14-.14-.15-.344t.15-.364t.354-.16t.354.16L12 11.292l5.246-5.246q.14-.14.345-.15q.203-.01.363.15t.16.354t-.16.354L12.708 12l5.246 5.246q.14.14.15.345q.01.203-.15.363t-.354.16t-.354-.16z"/></svg>
-                </div>
-            </div>
-            <div class="menu" id="mobile-menu">
-                
-                <a class="menu-item" href="/archives">Posts</a>
-                
-                <a class="menu-item" href="/categories">Categories</a>
-                
-                <a class="menu-item" href="/tags">Tags</a>
-                
-                <a class="menu-item" href="/about">About</a>
-                
-                <a class="menu-item" href="/friends">Friends</a>
-                
-            </div>
-        </div>
-    </nav>
-
-</header>
-<script>
-    var mobileBtn = function f() {
-        var toggleMenu = document.getElementsByClassName("menu-toggle")[0];
-        var mobileMenu = document.getElementById("mobile-menu");
-        if (toggleMenu.classList.contains("active")) {
-            toggleMenu.classList.remove("active")
-            mobileMenu.classList.remove("active")
-        } else {
-            toggleMenu.classList.add("active")
-            mobileMenu.classList.add("active")
-        }
-    }
-</script>
-            <div class="main">
-                <meta charset="UTF-8">
-<meta name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0">
-<meta http-equiv="X-UA-Compatible" content="ie=edge">
-
-    <meta name="author" content="G1en">
-
-
-
-    <meta name="description" content="默认生成的一句话">
-
-
-
-<title>friends | G1en&#39;s Blog</title>
-
-
-
-    <link rel="icon" href="/favicon.ico">
-
-
-
-
-    <!-- stylesheets list from _config.yml -->
-    
-    <link rel="stylesheet" href="/css/style.css">
-    
-
-
-
-    <!-- scripts list from _config.yml -->
-    
-    <script src="/js/script.js"></script>
-    
-    <script src="/js/tocbot.min.js"></script>
-    
-
-
-
-    
-    
-        
-    
-
-
-
-<!-- 直接使用主题原生头部（只渲染一次导航） -->
-
-<style>
-  /* 强制隐藏页面内的重复导航/内容 */
-  .post-content .nav-container,
-  .post-content .post-title + .nav-container,
-  .post-content #friends ~ .footer {
-    display: none !important;
-  }
-
-  /* 页面容器 */
-  .friends-page {
-    max-width: 900px;
-    margin: 3rem auto;
-    padding: 0 1.5rem;
-  }
-
-  /* 标题 */
-  .friends-title {
-    text-align: center;
-    font-size: 1.7rem;
-    color: #333;
-    margin-bottom: 2.5rem;
-    position: relative;
-  }
-  .friends-title::after {
-    content: "";
-    width: 50px;
-    height: 2px;
-    background: #49b1f5;
-    position: absolute;
-    bottom: -8px;
-    left: 50%;
-    transform: translateX(-50%);
-  }
-
-  /* 友链网格 */
-  .friends-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-    gap: 2rem;
-  }
-
-  /* 友链卡片 */
-  .friend-card {
-    background: #fff;
-    border-radius: 8px;
-    box-shadow: 0 2px 10px rgba(0,0,0,0.06);
-    padding: 1.8rem 1rem;
-    text-align: center;
-    transition: all 0.3s ease;
-  }
-  .friend-card:hover {
-    transform: translateY(-5px);
-    box-shadow: 0 6px 15px rgba(73, 177, 245, 0.15);
-  }
-
-  /* 头像 */
-  .friend-avatar {
-    width: 75px;
-    height: 75px;
-    border-radius: 50%;
-    object-fit: cover;
-    margin: 0 auto 1.2rem;
-    border: 2px solid #f0f4f8;
-  }
-
-  /* 昵称+地址 */
-  .friend-name {
-    font-size: 1.05rem;
-    color: #2d3748;
-    margin-bottom: 0.8rem;
-    font-weight: 500;
-  }
-  .friend-link {
-    font-size: 0.85rem;
-    color: #718096;
-    word-break: break-all;
-    transition: color 0.3s ease;
-  }
-  .friend-card:hover .friend-link { color: #49b1f5; }
-
-  /* 空状态 */
-  .friends-empty {
-    grid-column: 1/-1;
-    text-align: center;
-    padding: 3rem 2rem;
-    background: #f8fafc;
-    border-radius: 8px;
-    color: #718096;
-    font-size: 1rem;
-  }
-
-  /* 手机端适配 */
-  @media (max-width: 768px) {
-    .friends-page { margin: 2rem auto; }
-    .friends-grid { gap: 1.5rem; }
-  }
-</style>
-
-<main class="friends-page">
-  <h1 class="friends-title">friends</h1>
-
-  <div class="friends-grid">
-    
-      
-        <div class="friend-card">
-          <img src="https://suzuran28.github.io/img/suzuran.jpg" alt="suzuran28" class="friend-avatar">
-          <div class="friend-name">suzuran28</div>
-          <a href="https://suzuran28.github.io" target="_blank" rel="noopener noreferrer" class="friend-link">
-            suzuran28.github.io
-          </a>
-        </div>
-      
-    
-  </div>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>友链 | G1en&#x27;s Blog</title>
+<meta name="author" content="G1en">
+<meta name="description" content="I work on the layer between GPUs and the workloads that run on them: GPU sharing and scheduling on Kubernetes, LLM inference infrastructure, GPU kernels, and an OS kernel on RISC-V.">
+<meta property="og:title" content="友链 | G1en&#x27;s Blog">
+<meta property="og:description" content="I work on the layer between GPUs and the workloads that run on them: GPU sharing and scheduling on Kubernetes, LLM inference infrastructure, GPU kernels, and an OS kernel on RISC-V.">
+<meta property="og:image" content="https://g1en-114.github.io/images/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@G1ening">
+<link rel="canonical" href="https://g1en-114.github.io/friends/">
+<meta property="og:url" content="https://g1en-114.github.io/friends/">
+<link rel="icon" href="/favicon.ico">
+<link rel="preload" href="/fonts/display/core.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="/fonts/display/display.css">
+<link rel="stylesheet" href="/css/site.css">
+<script src="/js/site.js"></script>
+<meta name="generator" content="Hexo">
+</head>
+<body class="inner">
+<script>(function(){var t;try{t=localStorage.theme}catch(e){}
+if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.body.classList.add('dark-theme')})()</script>
+<div class="wrapper">
+<header class="site-head"><div class="wrap">
+<a class="brand" href="/">G1en</a>
+<nav class="site-nav" aria-label="主导航"><a href="/archives/">文章</a><a href="/tags/">标签</a><a href="/about/">关于</a><a href="/friends/" aria-current="page">友链</a><button class="theme" type="button" aria-label="切换到深色">
+<svg class="moon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg>
+<svg class="sun" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1l2 9 9 2-9 2-2 9-2-9-9-2 9-2z"/></svg>
+</button></nav>
+</div></header>
+<main class="main">
+<div class="band narrow"><div class="wrap"><h1>友链</h1></div></div>
+<div class="wrap page friends"><a class="friend" href="https://suzuran28.github.io" rel="noopener"><img src="https://suzuran28.github.io/img/suzuran.jpg" alt=""><span><b>suzuran28</b><span>suzuran28.github.io</span></span></a>
+</div>
 </main>
-
-<!-- 只保留一个主题原生页脚 -->
-<footer id="footer" class="footer">
-    <div class="copyright">
-        <span>© G1en | Powered by <a href="https://hexo.io" target="_blank">Hexo</a> & <a href="https://github.com/Siricee/hexo-theme-Chic" target="_blank">Chic</a></span>
-    </div>
-</footer>
-
-            </div>
-            <footer id="footer" class="footer">
-    <div class="copyright">
-        <span>© G1en | Powered by <a href="https://hexo.io" target="_blank">Hexo</a> & <a href="https://github.com/Siricee/hexo-theme-Chic" target="_blank">Chic</a></span>
-    </div>
-</footer>
-
-    </div>
+<footer class="site-foot"><div class="wrap">
+<span>© G1en，由 <a href="https://hexo.io">Hexo</a> 和 <a href="https://github.com/Siricee/hexo-theme-Chic">Chic</a> 驱动</span>
+<nav aria-label="社交账号"><a href="https://github.com/G1en-114">GitHub</a><a href="https://x.com/G1ening">X</a></nav>
+</div></footer>
+</div>
 </body>
-
 </html>

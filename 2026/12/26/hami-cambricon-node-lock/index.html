@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>寒武纪节点锁的几个并发 bug | G1en&#x27;s Blog</title>
+<meta name="author" content="G1en">
+<meta name="description" content="修了 HAMi 寒武纪后端节点锁的三个并发问题，后来评审时又挖出一个响应丢失导致锁卡死的边界情况。">
+<meta property="og:title" content="寒武纪节点锁的几个并发 bug | G1en&#x27;s Blog">
+<meta property="og:description" content="修了 HAMi 寒武纪后端节点锁的三个并发问题，后来评审时又挖出一个响应丢失导致锁卡死的边界情况。">
+<meta property="og:image" content="https://g1en-114.github.io/images/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@G1ening">
+<link rel="canonical" href="https://g1en-114.github.io/2026/12/26/hami-cambricon-node-lock/">
+<meta property="og:url" content="https://g1en-114.github.io/2026/12/26/hami-cambricon-node-lock/">
+<link rel="icon" href="/favicon.ico">
+<link rel="preload" href="/fonts/display/core.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="/fonts/display/display.css">
+<link rel="stylesheet" href="/css/site.css">
+<script src="/js/site.js"></script>
+<script src="/js/tocbot.min.js"></script>
+<meta name="generator" content="Hexo">
+</head>
+<body class="inner">
+<script>(function(){var t;try{t=localStorage.theme}catch(e){}
+if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.body.classList.add('dark-theme')})()</script>
+<div class="wrapper">
+<header class="site-head"><div class="wrap">
+<a class="brand" href="/">G1en</a>
+<nav class="site-nav" aria-label="主导航"><a href="/archives/">文章</a><a href="/tags/">标签</a><a href="/about/">关于</a><a href="/friends/">友链</a><button class="theme" type="button" aria-label="切换到深色">
+<svg class="moon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg>
+<svg class="sun" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1l2 9 9 2-9 2-2 9-2-9-9-2 9-2z"/></svg>
+</button></nav>
+</div></header>
+<main class="main">
+<div class="band narrow"><div class="wrap"><h1>寒武纪节点锁的几个并发 bug</h1><div class="meta"><time datetime="2026-12-26">2026-12-26</time><span>约 4 分钟</span><a href="/tags/HAMi/">HAMi</a><a href="/tags/Kubernetes/">Kubernetes</a></div></div></div>
+<div class="reader">
+<div class="post-toc">
+    <div class="tocbot-list">
+    </div>
+    <div class="tocbot-list-menu">
+        <a class="tocbot-toc-expand" onclick="expand_toc()">展开全部</a>
+        <a onclick="go_top()">回到顶部</a>
+        <a onclick="go_bottom()">跳到底部</a>
+    </div>
+</div>
+
+<script>
+    var tocbot_timer;
+    var DEPTH_MAX = 6; // 为 6 时展开所有
+    var tocbot_default_config = {
+        tocSelector: '.tocbot-list',
+        contentSelector: '.post-content',
+        headingSelector: 'h1, h2, h3, h4, h5',
+        orderedList: false,
+        scrollSmooth: true,
+        onClick: extend_click,
+    };
+
+    function extend_click() {
+        clearTimeout(tocbot_timer);
+        tocbot_timer = setTimeout(function() {
+            tocbot.refresh(obj_merge(tocbot_default_config, {
+                hasInnerContainers: true
+            }));
+        }, 420); // 这个值是由 tocbot 源码里定义的 scrollSmoothDuration 得来的
+    }
+
+    document.ready(function() {
+        tocbot.init(obj_merge(tocbot_default_config, {
+            collapseDepth: 1
+        }));
+    });
+
+    function expand_toc() {
+        var b = document.querySelector('.tocbot-toc-expand');
+        var expanded = b.getAttribute('data-expanded');
+        expanded ? b.removeAttribute('data-expanded') : b.setAttribute('data-expanded', true);
+        tocbot.refresh(obj_merge(tocbot_default_config, {
+            collapseDepth: expanded ? 1 : DEPTH_MAX
+        }));
+        b.innerText = expanded ? '展开全部' : '收起';
+    }
+
+    function go_top() {
+        window.scrollTo(0, 0);
+    }
+
+    function go_bottom() {
+        window.scrollTo(0, document.body.scrollHeight);
+    }
+
+    function obj_merge(target, source) {
+        for (var item in source) {
+            if (source.hasOwnProperty(item)) {
+                target[item] = source[item];
+            }
+        }
+        return target;
+    }
+</script>
+    
+
+    
+    <article class="post-wrap"><details class="outline"><summary>目录</summary><ul><li class="l2"><a href="#原来有三个问题">原来有三个问题</a></li><li class="l2"><a href="#改动思路">改动思路</a></li><li class="l2"><a href="#评审挖出的第四个坑写成功了但响应丢了">评审挖出的第四个坑：写成功了，但响应丢了</a></li><li class="l2"><a href="#没处理的边界">没处理的边界</a></li></ul></details>
+<div class="post-content">
+<p>HAMi 给寒武纪加速卡做动态切分时，会在节点上加一把锁，保证同一时间只有一个 Pod 处于已绑定、等待分卡的状态。寒武纪的 device plugin 依赖这个前提，如果两个 Pod 同时进入分配流程，两边都会失败。</p>
+<p>锁的实现就是节点上的一个 annotation，值为加锁时间戳：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="attribute">metadata</span>:</span><br><span class="line">  <span class="attribute">annotations</span>:</span><br><span class="line">    <span class="attribute">cambricon.com/dsmlu.lock</span>: <span class="string">&quot;</span><span class="string">2026-12-10T10:00:00Z</span><span class="string">&quot;</span></span><br></pre></td></tr></table></figure><p>分卡完成后由 device plugin 负责删掉；如果一直没删，过两分钟自动算过期。</p>
+<p>之前翻代码的时候发现这套逻辑里有三个并发问题，提了 <a href="https://github.com/Project-HAMi/HAMi/pull/3694">#3694</a> 修掉，后来评审又带出了第四个，在 <a href="https://github.com/Project-HAMi/HAMi/pull/3811">#3811</a> 补上。</p>
+<h2 id="原来有三个问题"><a href="#原来有三个问题" class="headerlink" title="原来有三个问题"></a>原来有三个问题</h2>
+<p>第一个问题是读的本地缓存。加锁前要先判断节点上有没有未过期的锁，但旧代码查的是调度器本地缓存里的 Node 对象。缓存更新依赖 watch 事件，是有延迟的：Pod A 刚把锁写进 API Server，本地缓存还没同步过来，Pod B 这时候来查依然看不到锁，于是也跟着写进去，两边都以为自己抢到了。</p>
+<p>第二个问题是写锁的时候没有任何冲突检测。就算改成直查 API Server，读和写之间还是有时间窗口，旧代码直接覆盖写入，后写的会把先写的顶掉。</p>
+<p>第三个问题最隐蔽，出在释放逻辑上。Pod 绑定失败时，调度器会走清理路径，调用 <code>ReleaseNodeLock</code> 把占用的锁释放掉。但没抢到锁本身也会导致绑定失败：Pod A 拿着锁正在分卡，Pod B 来抢锁失败，进清理流程调了 <code>ReleaseNodeLock</code>。旧代码压根没检查这把锁是不是 B 加的，看到节点上有锁就直接删，结果把 A 的锁给清了。紧接着 Pod C 进来，看到没锁，直接撞上了还在分配的 A。</p>
+<h2 id="改动思路"><a href="#改动思路" class="headerlink" title="改动思路"></a>改动思路</h2>
+<p>annotation 的名字和格式不能动，寒武纪的 device plugin 会按这个格式去删，改了就对不上了。所以只能在读写方式和调度器侧的状态管理上想办法。</p>
+<p>首先是读和写。查锁改成直接向 API Server 取最新的 Node，不再走本地缓存。写锁的时候把刚才读到的 <code>resourceVersion</code> 带进 patch 里：</p>
+<figure class="highlight go"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">patch, err := json.Marshal(<span class="keyword">map</span>[<span class="keyword">string</span>]<span class="keyword">any</span>{<span class="string">&quot;metadata&quot;</span>: <span class="keyword">map</span>[<span class="keyword">string</span>]<span class="keyword">any</span>{</span><br><span class="line">	<span class="string">&quot;annotations&quot;</span>:     <span class="keyword">map</span>[<span class="keyword">string</span>]<span class="keyword">string</span>{DsmluLockTime: value},</span><br><span class="line">	<span class="string">&quot;resourceVersion&quot;</span>: node.ResourceVersion,</span><br><span class="line">}})</span><br></pre></td></tr></table></figure><p>如果读写间隙里节点被别的请求改过，API Server 会返回冲突错误，外层重试逻辑重新读节点、重新判断就行。</p>
+<p>其次是在调度器内存里记一下锁的归属。annotation 里只有一个时间戳，看不出是谁加的，就在内存里按节点维护了一份状态：</p>
+<figure class="highlight go"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">type</span> nodeLockState <span class="keyword">struct</span> {</span><br><span class="line">	mu    sync.Mutex</span><br><span class="line">	owner <span class="keyword">string</span> <span class="comment">// 哪个 Pod</span></span><br><span class="line">	value <span class="keyword">string</span> <span class="comment">// 写进去的值</span></span><br><span class="line">}</span><br></pre></td></tr></table></figure><p>释放锁的时候同时校对两件事：当前 Pod 得是内存里记着的 <code>owner</code>，而且节点 annotation 里的值得跟它当时写进去的 <code>value</code> 一致，对不上就什么也不做。结构体里的 <code>mu</code> 顺带把同一个调度器进程内对同一节点的抢锁操作串行化了，也能少触发不少没必要的冲突重试。</p>
+<h2 id="评审挖出的第四个坑写成功了但响应丢了"><a href="#评审挖出的第四个坑写成功了但响应丢了" class="headerlink" title="评审挖出的第四个坑：写成功了，但响应丢了"></a>评审挖出的第四个坑：写成功了，但响应丢了</h2>
+<p>第一版 PR 提交之后，CodeRabbit 在评审里提了一个场景：Patch 请求其实已经在 API Server 上生效了，但回包丢了。</p>
+<p>我最初是等整个重试循环成功返回之后才把归属记进内存的：</p>
+<figure class="highlight go"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">err := retry.OnError(backoff, retriable, <span class="keyword">func</span>() <span class="keyword">error</span> {</span><br><span class="line">	<span class="comment">// 读节点、检查有没有锁、写锁</span></span><br><span class="line">})</span><br><span class="line"><span class="keyword">if</span> err != <span class="keyword">nil</span> {</span><br><span class="line">	<span class="keyword">return</span> err</span><br><span class="line">}</span><br><span class="line">st.owner, st.value = lockOwner(p), value <span class="comment">// 成功之后才登记</span></span><br></pre></td></tr></table></figure><p>按这种写法，如果写入已经落库、网络在返回路上断了，客户端收到错误后会触发重试。重试时重新拉节点，发现上面已经有一把未过期的锁。因为之前没来得及登记，它认不出这是自己刚写进去的，直接按节点已被锁定报错退出。接着走失败清理，清理函数一查内存里没有这个 Pod 的记录，为了避免误删别人的锁，直接跳过。结果这把锁就孤零零地挂在节点上，两分钟内谁都调度不进来。</p>
+<p><a href="https://github.com/Project-HAMi/HAMi/pull/3811">#3811</a> 把这行登记挪到了发 Patch 请求之前：</p>
+<figure class="highlight go"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// Record the lock before the patch: a lost response can still leave it applied.</span></span><br><span class="line">st.owner, st.value = lockOwner(p), value</span><br><span class="line">_, err = client.GetClient().CoreV1().Nodes().Patch(ctx, n.Name,</span><br><span class="line">	types.MergePatchType, patch, metav1.PatchOptions{})</span><br><span class="line"><span class="keyword">return</span> err</span><br></pre></td></tr></table></figure><p>提前登记并不会导致误删别人的锁。走到这一步之前已经确认过节点当前没有锁，抢锁失败的 Pod 根本进不来；释放时也会拿内存里的 <code>value</code> 和节点上的 annotation 比对，如果那次 Patch 确实生效只是丢了响应，值能对上，清理时会正常删掉；如果 Patch 压根没生效，节点上要么没锁要么是别人写的别的值，清理函数自然不会动它。</p>
+<p>为了给这个场景写单测，我用 Kubernetes fake client 挂了个自定义处理，在真正把锁写进 fake store 之后故意返回一个 error，模拟请求成功但回包丢失。这个用例在修复前会挂（清理完锁还在），改完就过了。因为手里没有寒武纪的机器，整个改动只跑了单元测试和 <code>go test -race</code>，没在真卡环境里验证过。</p>
+<h2 id="没处理的边界"><a href="#没处理的边界" class="headerlink" title="没处理的边界"></a>没处理的边界</h2>
+<p>这套方案还有两个已知的局限。一个是归属信息存在内存里，调度器重启就丢了，这种情况只能靠 device plugin 正常释放，或者等两分钟超时。另一个是锁里的时间戳只精确到秒，如果有多个调度器实例在同一秒给同一个节点加锁，写进去的值会完全一样，没法区分。评审的时候聊过这个，维护者觉得实际影响很小，就没再折腾。</p>
+</div>
+<section class="post-copyright"><img src="/images/avatar.webp" width="72" height="72" alt="">
+<div><b>G1en</b><p>边学边记，难免有错。发现问题的话，来 <a href="https://github.com/G1en-114">GitHub</a> 或 <a href="https://x.com/G1ening">X</a> 告诉我。</p>
+<p class="license">转载请注明出处，按 <a href="https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans">CC BY-NC 4.0</a> 许可使用。</p></div></section>
+<nav class="post-nav" aria-label="上下篇"><a class="prev" rel="prev" href="/2026/12/26/hami-whole-card-quota/"><span>较新的一篇</span><b>整卡请求绕过显存配额的排查与修复</b></a><a class="next" rel="next" href="/2026/12/26/hami-core-mask/"><span>较早的一篇</span><b>核心位掩码当核数算：Tecorigin 和 Neuron 的打分 bug</b></a></nav>
+</article></div>
+</main>
+<footer class="site-foot"><div class="wrap">
+<span>© G1en，由 <a href="https://hexo.io">Hexo</a> 和 <a href="https://github.com/Siricee/hexo-theme-Chic">Chic</a> 驱动</span>
+<nav aria-label="社交账号"><a href="https://github.com/G1en-114">GitHub</a><a href="https://x.com/G1ening">X</a></nav>
+</div></footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>给 HAMi 提的 26 个 PR | G1en&#x27;s Blog</title>
+<meta name="author" content="G1en">
+<meta name="description" content="记录 2026 年 11 月中旬到 12 月底给 HAMi 提交的 26 个 PR，包括配额、节点锁、位掩码、Release 构建，以及一堆小修复和被关掉的三个。">
+<meta property="og:title" content="给 HAMi 提的 26 个 PR | G1en&#x27;s Blog">
+<meta property="og:description" content="记录 2026 年 11 月中旬到 12 月底给 HAMi 提交的 26 个 PR，包括配额、节点锁、位掩码、Release 构建，以及一堆小修复和被关掉的三个。">
+<meta property="og:image" content="https://g1en-114.github.io/images/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@G1ening">
+<link rel="canonical" href="https://g1en-114.github.io/2026/12/26/hami-prs/">
+<meta property="og:url" content="https://g1en-114.github.io/2026/12/26/hami-prs/">
+<link rel="icon" href="/favicon.ico">
+<link rel="preload" href="/fonts/display/core.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="/fonts/display/display.css">
+<link rel="stylesheet" href="/css/site.css">
+<script src="/js/site.js"></script>
+<script src="/js/tocbot.min.js"></script>
+<meta name="generator" content="Hexo">
+</head>
+<body class="inner">
+<script>(function(){var t;try{t=localStorage.theme}catch(e){}
+if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.body.classList.add('dark-theme')})()</script>
+<div class="wrapper">
+<header class="site-head"><div class="wrap">
+<a class="brand" href="/">G1en</a>
+<nav class="site-nav" aria-label="主导航"><a href="/archives/">文章</a><a href="/tags/">标签</a><a href="/about/">关于</a><a href="/friends/">友链</a><button class="theme" type="button" aria-label="切换到深色">
+<svg class="moon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg>
+<svg class="sun" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1l2 9 9 2-9 2-2 9-2-9-9-2 9-2z"/></svg>
+</button></nav>
+</div></header>
+<main class="main">
+<div class="band narrow"><div class="wrap"><h1>给 HAMi 提的 26 个 PR</h1><div class="meta"><time datetime="2026-12-26">2026-12-26</time><span>约 6 分钟</span><a href="/tags/HAMi/">HAMi</a><a href="/tags/Kubernetes/">Kubernetes</a></div></div></div>
+<div class="reader">
+<div class="post-toc">
+    <div class="tocbot-list">
+    </div>
+    <div class="tocbot-list-menu">
+        <a class="tocbot-toc-expand" onclick="expand_toc()">展开全部</a>
+        <a onclick="go_top()">回到顶部</a>
+        <a onclick="go_bottom()">跳到底部</a>
+    </div>
+</div>
+
+<script>
+    var tocbot_timer;
+    var DEPTH_MAX = 6; // 为 6 时展开所有
+    var tocbot_default_config = {
+        tocSelector: '.tocbot-list',
+        contentSelector: '.post-content',
+        headingSelector: 'h1, h2, h3, h4, h5',
+        orderedList: false,
+        scrollSmooth: true,
+        onClick: extend_click,
+    };
+
+    function extend_click() {
+        clearTimeout(tocbot_timer);
+        tocbot_timer = setTimeout(function() {
+            tocbot.refresh(obj_merge(tocbot_default_config, {
+                hasInnerContainers: true
+            }));
+        }, 420); // 这个值是由 tocbot 源码里定义的 scrollSmoothDuration 得来的
+    }
+
+    document.ready(function() {
+        tocbot.init(obj_merge(tocbot_default_config, {
+            collapseDepth: 1
+        }));
+    });
+
+    function expand_toc() {
+        var b = document.querySelector('.tocbot-toc-expand');
+        var expanded = b.getAttribute('data-expanded');
+        expanded ? b.removeAttribute('data-expanded') : b.setAttribute('data-expanded', true);
+        tocbot.refresh(obj_merge(tocbot_default_config, {
+            collapseDepth: expanded ? 1 : DEPTH_MAX
+        }));
+        b.innerText = expanded ? '展开全部' : '收起';
+    }
+
+    function go_top() {
+        window.scrollTo(0, 0);
+    }
+
+    function go_bottom() {
+        window.scrollTo(0, document.body.scrollHeight);
+    }
+
+    function obj_merge(target, source) {
+        for (var item in source) {
+            if (source.hasOwnProperty(item)) {
+                target[item] = source[item];
+            }
+        }
+        return target;
+    }
+</script>
+    
+
+    
+    <article class="post-wrap"><details class="outline"><summary>目录</summary><ul><li class="l2"><a href="#HAMi-的几个核心组件">HAMi 的几个核心组件</a></li><li class="l2"><a href="#单独写出来的四个问题">单独写出来的四个问题</a></li><li class="l2"><a href="#其他一些小修复">其他一些小修复</a></li><li class="l3"><a href="#设备注解里混进-null-会带崩调度器">设备注解里混进 null 会带崩调度器</a></li><li class="l3"><a href="#设备没变却每-30-秒更新一次节点">设备没变却每 30 秒更新一次节点</a></li><li class="l3"><a href="#改了-limit-忘了同步-request">改了 limit 忘了同步 request</a></li><li class="l3"><a href="#申请-3-个-vXPU-永远-Pending">申请 3 个 vXPU 永远 Pending</a></li><li class="l3"><a href="#调度器多要了全集群-ConfigMap-权限">调度器多要了全集群 ConfigMap 权限</a></li><li class="l3"><a href="#负数同步间隔导致监控空转">负数同步间隔导致监控空转</a></li><li class="l3"><a href="#压测脚本把首字延迟量偏了">压测脚本把首字延迟量偏了</a></li><li class="l2"><a href="#删死代码">删死代码</a></li><li class="l2"><a href="#被关掉的三个-PR">被关掉的三个 PR</a></li><li class="l2"><a href="#关于-AI-辅助和一点杂感">关于 AI 辅助和一点杂感</a></li><li class="l2"><a href="#全部-26-个-PR-列表">全部 26 个 PR 列表</a></li></ul></details>
+<div class="post-content">
+<p><a href="https://github.com/Project-HAMi/HAMi">HAMi</a> 是 CNCF 下的开源项目，主要做 Kubernetes 上的 GPU 和国产加速卡共享，可以把一张卡切给多个 Pod 用，分别控制显存和算力上限。</p>
+<p>从 2026 年 11 月 15 日到 12 月 26 日，我前前后后给它提了 26 个 PR，合了 23 个，关了 3 个。这篇算是个索引和流水账，其中四个过程比较曲折的问题单独拆出来写了。</p>
+<h2 id="HAMi-的几个核心组件"><a href="#HAMi-的几个核心组件" class="headerlink" title="HAMi 的几个核心组件"></a>HAMi 的几个核心组件</h2>
+<p>后面提到的改动基本都落在这几块里：</p>
+<ul>
+<li><strong>Webhook</strong>：Pod 创建时拦截，做校验和资源字段改写。</li>
+<li><strong>调度器扩展</strong>：选节点、选卡，核心是各个厂商分别实现的 <code>Fit</code>。</li>
+<li><strong>Device plugin</strong>：跑在节点上，上报设备信息，容器启动时把卡挂进去。</li>
+<li><strong>HAMi-core</strong>：注入容器的 <code>libvgpu.so</code>，拦截 CUDA 和 NVML 调用，真正执行显存和算力限制。</li>
+<li><strong>vGPUmonitor</strong>：采集每个容器的实际资源用量。</li>
+</ul>
+<p>项目里不少 bug 都跟这个结构有关：同一套校验或统计逻辑，往往要在好几个组件、十来个厂商的实现里各写一遍，漏掉一两处很常见。</p>
+<h2 id="单独写出来的四个问题"><a href="#单独写出来的四个问题" class="headerlink" title="单独写出来的四个问题"></a>单独写出来的四个问题</h2>
+<ul>
+<li><a href="/2026/12/26/hami-whole-card-quota/">整卡请求绕过显存配额的排查与修复</a>：Pod 只写卡数不写显存，就能绕过命名空间的显存配额，一路排查下来六个厂商的后端都有问题。</li>
+<li><a href="/2026/12/26/hami-cambricon-node-lock/">寒武纪节点锁的几个并发 bug</a>：寒武纪的节点锁有三个并发问题（包括抢锁失败把别人的锁删了），评审时又挖出一个响应丢失导致锁卡死的场景。</li>
+<li><a href="/2026/12/26/hami-core-mask/">核心位掩码当核数算：Tecorigin 和 Neuron 的打分 bug</a>：部分加速卡用位掩码记录核占用，但打分、监控和峰值计算都直接当普通数字算了。</li>
+<li><a href="/2026/12/26/hami-core-release-build/">HAMi-core 在 Release 构建下显存限制失效的问题</a>：不用官方 Debug 脚本、直接用 CMake 编 Release 时，库能加载但显存限制完全失效。</li>
+</ul>
+<h2 id="其他一些小修复"><a href="#其他一些小修复" class="headerlink" title="其他一些小修复"></a>其他一些小修复</h2>
+<h3 id="设备注解里混进-null-会带崩调度器"><a href="#设备注解里混进-null-会带崩调度器" class="headerlink" title="设备注解里混进 null 会带崩调度器"></a>设备注解里混进 null 会带崩调度器</h3>
+<p>节点设备信息以 JSON 存在 annotation 里，如果数组里出现 <code>null</code>（比如 <code>[null, {...}]</code>），<code>json.Unmarshal</code> 不会报错，而是反序列化出一个 <code>nil</code> 指针。好几个后端拿到直接解引用，负责注册节点的 goroutine 又没做 recover，整个调度器直接 panic 退出。<a href="https://github.com/Project-HAMi/HAMi/pull/3643">#3643</a> 在公共解码函数里统一把空元素过滤掉了，省得每个后端各自判空。</p>
+<h3 id="设备没变却每-30-秒更新一次节点"><a href="#设备没变却每-30-秒更新一次节点" class="headerlink" title="设备没变却每 30 秒更新一次节点"></a>设备没变却每 30 秒更新一次节点</h3>
+<p>Device plugin 定期上报设备列表，本来有判重逻辑，和上次一样就跳过。但它序列化前遍历的是 Go 的 map，遍历顺序随机，多卡节点每次编码出来的字符串经常不一样。<a href="https://github.com/Project-HAMi/HAMi/pull/3644">#3644</a> 改成按设备编号排序后再编码，用 8 张模拟 GPU 跑 10 轮，节点更新次数从 9 次降到了 1 次。手上没有多卡机器，这条只在模拟环境里测过。</p>
+<h3 id="改了-limit-忘了同步-request"><a href="#改了-limit-忘了同步-request" class="headerlink" title="改了 limit 忘了同步 request"></a>改了 limit 忘了同步 request</h3>
+<p>Kubernetes 要求扩展资源的 <code>requests</code> 和 <code>limits</code> 必须相等。天数智芯（iluvatar）和摩尔线程（mthreads）的 webhook 在多卡场景下会改写算力 limit，但忘了同步改 request，只要用户手动写了 request，Pod 就会被 API Server 拒掉。<a href="https://github.com/Project-HAMi/HAMi/pull/3699">#3699</a> 改成用户写了 request 就跟着同步，没写就留给 API Server 自己补。</p>
+<h3 id="申请-3-个-vXPU-永远-Pending"><a href="#申请-3-个-vXPU-永远-Pending" class="headerlink" title="申请 3 个 vXPU 永远 Pending"></a>申请 3 个 vXPU 永远 Pending</h3>
+<p>昆仑芯的拓扑选择只支持 1、2、4、8 个设备，但申请 3 个不会被拦下来，而是卡在 Pending 状态报 <code>NumaNotFit</code>，哪怕节点上 8 张卡全空着。<a href="https://github.com/Project-HAMi/HAMi/pull/3893">#3893</a> 改成在 webhook 阶段直接拒绝并给出明确提示。</p>
+<h3 id="调度器多要了全集群-ConfigMap-权限"><a href="#调度器多要了全集群-ConfigMap-权限" class="headerlink" title="调度器多要了全集群 ConfigMap 权限"></a>调度器多要了全集群 ConfigMap 权限</h3>
+<p>调度器的 ClusterRole 里配了全集群 ConfigMap 的读写权限，翻了一圈 HAMi 压根没调过这个 API。<a href="https://github.com/Project-HAMi/HAMi/pull/3704">#3704</a> 直接删了，只保留 <code>kube-scheduler</code> 自己需要的 <code>kube-system</code> 内置只读角色。</p>
+<h3 id="负数同步间隔导致监控空转"><a href="#负数同步间隔导致监控空转" class="headerlink" title="负数同步间隔导致监控空转"></a>负数同步间隔导致监控空转</h3>
+<p><code>HAMI_RESYNC_INTERVAL</code> 只校验能不能解析，填 <code>-1m</code> 也能过，结果 informer 会不停触发重同步，测的时候只放了一个 Pod，250 毫秒回调了 56828 次。<a href="https://github.com/Project-HAMi/HAMi/pull/3441">#3441</a> 改成直接拒绝零和负数。</p>
+<h3 id="压测脚本把首字延迟量偏了"><a href="#压测脚本把首字延迟量偏了" class="headerlink" title="压测脚本把首字延迟量偏了"></a>压测脚本把首字延迟量偏了</h3>
+<p>vLLM 流式输出正文之前会先吐一个只带 role、content 为空的 chunk，压测脚本把它当成了第一个 token，算出来的 TTFT 偏小。<a href="https://github.com/Project-HAMi/HAMi/pull/4028">#4028</a> 改成只对有实际内容的 chunk 计时。</p>
+<h2 id="删死代码"><a href="#删死代码" class="headerlink" title="删死代码"></a>删死代码</h2>
+<p>有三个 PR 一行新代码没加，合起来删了 1273 行没人调的旧代码：<a href="https://github.com/Project-HAMi/HAMi/pull/3629">#3629</a>、<a href="https://github.com/Project-HAMi/HAMi/pull/3630">#3630</a>、<a href="https://github.com/Project-HAMi/HAMi/pull/3631">#3631</a>。</p>
+<p>另外 <a href="https://github.com/Project-HAMi/HAMi/pull/3627">#3627</a> 删掉了 <code>QuotaManager.FitQuota</code>。这个函数虽然已经没在生产路径里用了，但它只检查了一部分配额，留在那里很容易被后来写代码的人误用。因为这些大多是导出函数，动手删之前先查了组织里唯一引用 HAMi 的 <code>ascend-device-plugin</code>，确认它没用到。</p>
+<h2 id="被关掉的三个-PR"><a href="#被关掉的三个-PR" class="headerlink" title="被关掉的三个 PR"></a>被关掉的三个 PR</h2>
+<p>有两个是因为没写 AI 使用声明被关的：<a href="https://github.com/Project-HAMi/HAMi/pull/3464">#3464</a> 和 <a href="https://github.com/Project-HAMi/HAMi/pull/3488">#3488</a>。HAMi 的 <code>CONTRIBUTING.md</code> 明确要求写清楚有没有用 AI、怎么用的，我没仔细看就提了，维护者按规矩直接关了。提 PR 前先看贡献指南还是不能省。</p>
+<p>另一个是 <a href="https://github.com/Project-HAMi/HAMi/pull/3705">#3705</a>。NVIDIA 插件里有五个命令行参数声明了但从来没读过，我保守起见给它们标了弃用。维护者回复说官方 Helm chart 从来没传过这几个参数，标弃用只是继续留着死代码。于是关掉重提了 <a href="https://github.com/Project-HAMi/HAMi/pull/3714">#3714</a>，直接删掉，四天后合并。</p>
+<h2 id="关于-AI-辅助和一点杂感"><a href="#关于-AI-辅助和一点杂感" class="headerlink" title="关于 AI 辅助和一点杂感"></a>关于 AI 辅助和一点杂感</h2>
+<p>这批 PR 大部分都用到了 Claude Code，不少线索是它陪着读代码时翻出来的，修复和测试代码也大多由它起草，我负责把关、改细节、跑测试，具体分工都在每个 PR 的描述里写明了。所以这几篇记录重点写的都是问题本身、怎么复现、以及改完之后怎么确认真的修对了。</p>
+<p>跑了二十多个 PR 下来，有几个习惯挺管用：单测一定要先在旧代码上跑挂，不然根本证明不了什么；这种多厂商架构的项目，修完一个后端顺手去翻翻另外几个，经常能串出一串同款 bug；手里没有对应硬件（比如多卡机器、昆仑芯、寒武纪）就在 PR 里如实写明只跑了单测；顺手看到的别的问题尽量另开 PR，每个改动收小一点，维护者评审起来快得多。</p>
+<h2 id="全部-26-个-PR-列表"><a href="#全部-26-个-PR-列表" class="headerlink" title="全部 26 个 PR 列表"></a>全部 26 个 PR 列表</h2>
+<table>
+<thead>
+<tr>
+<th>PR</th>
+<th>内容</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3438">#3438</a></td>
+<td>MIG 路径测试不再依赖本机驱动</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3441">#3441</a></td>
+<td>拒绝零和负数的同步间隔</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3464">#3464</a></td>
+<td>压测报告处理小样本</td>
+<td>关闭</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi-core/pull/418">core#418</a></td>
+<td>兼容 GCC 15 及以上</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3485">#3485</a></td>
+<td>压测等 vLLM 就绪再开始，退出时清理容器</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3488">#3488</a></td>
+<td>部署脚本查询正确的集群版本</td>
+<td>关闭</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3504">#3504</a></td>
+<td>整卡请求检查显存配额（四个后端）</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3517">#3517</a></td>
+<td>整卡请求检查显存配额（昇腾）</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi-core/pull/435">core#435</a></td>
+<td>非 Debug 构建导出 hook</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3597">#3597</a></td>
+<td>三个后端共用配额计算</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3627">#3627</a></td>
+<td>删除 <code>QuotaManager.FitQuota</code></td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3629">#3629</a></td>
+<td>删除调度器里的无用代码</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3630">#3630</a></td>
+<td>删除旧的编码和 MIG 辅助函数</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3631">#3631</a></td>
+<td>删除无用的 NVML、CDI、MPS 辅助函数</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3643">#3643</a></td>
+<td>解码设备注解时过滤 null</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3644">#3644</a></td>
+<td>设备注解顺序保持稳定</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3667">#3667</a></td>
+<td>打分和监控正确统计核心掩码</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3675">#3675</a></td>
+<td>init 阶段的核心掩码取并集</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3694">#3694</a></td>
+<td>寒武纪节点锁的并发问题</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3699">#3699</a></td>
+<td>改写 limit 时同步 request</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3704">#3704</a></td>
+<td>收紧调度器权限</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3705">#3705</a></td>
+<td>弃用无效参数</td>
+<td>关闭，改为 #3714</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3714">#3714</a></td>
+<td>删除无效参数</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3811">#3811</a></td>
+<td>寒武纪锁：响应丢失后也能释放</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/3893">#3893</a></td>
+<td>限制 vXPU 的请求数量</td>
+<td>合并</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Project-HAMi/HAMi/pull/4028">#4028</a></td>
+<td>修正首字延迟的测量</td>
+<td>合并</td>
+</tr>
+</tbody>
+</table>
+</div>
+<section class="post-copyright"><img src="/images/avatar.webp" width="72" height="72" alt="">
+<div><b>G1en</b><p>边学边记，难免有错。发现问题的话，来 <a href="https://github.com/G1en-114">GitHub</a> 或 <a href="https://x.com/G1ening">X</a> 告诉我。</p>
+<p class="license">转载请注明出处，按 <a href="https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans">CC BY-NC 4.0</a> 许可使用。</p></div></section>
+<nav class="post-nav" aria-label="上下篇"><a class="next" rel="next" href="/2026/12/26/hami-whole-card-quota/"><span>较早的一篇</span><b>整卡请求绕过显存配额的排查与修复</b></a></nav>
+</article></div>
+</main>
+<footer class="site-foot"><div class="wrap">
+<span>© G1en，由 <a href="https://hexo.io">Hexo</a> 和 <a href="https://github.com/Siricee/hexo-theme-Chic">Chic</a> 驱动</span>
+<nav aria-label="社交账号"><a href="https://github.com/G1en-114">GitHub</a><a href="https://x.com/G1ening">X</a></nav>
+</div></footer>
+</div>
+</body>
+</html>

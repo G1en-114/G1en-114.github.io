@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HAMi-core 在 Release 构建下显存限制失效的问题 | G1en&#x27;s Blog</title>
+<meta name="author" content="G1en">
+<meta name="description" content="手动用 CMake 编译 HAMi-core 时，libvgpu.so 能正常加载、日志也正常，但显存限制完全不生效。排查下来是符号可见性和一个宏展开的坑。">
+<meta property="og:title" content="HAMi-core 在 Release 构建下显存限制失效的问题 | G1en&#x27;s Blog">
+<meta property="og:description" content="手动用 CMake 编译 HAMi-core 时，libvgpu.so 能正常加载、日志也正常，但显存限制完全不生效。排查下来是符号可见性和一个宏展开的坑。">
+<meta property="og:image" content="https://g1en-114.github.io/images/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@G1ening">
+<link rel="canonical" href="https://g1en-114.github.io/2026/12/26/hami-core-release-build/">
+<meta property="og:url" content="https://g1en-114.github.io/2026/12/26/hami-core-release-build/">
+<link rel="icon" href="/favicon.ico">
+<link rel="preload" href="/fonts/display/core.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="/fonts/display/display.css">
+<link rel="stylesheet" href="/css/site.css">
+<script src="/js/site.js"></script>
+<script src="/js/tocbot.min.js"></script>
+<meta name="generator" content="Hexo">
+</head>
+<body class="inner">
+<script>(function(){var t;try{t=localStorage.theme}catch(e){}
+if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.body.classList.add('dark-theme')})()</script>
+<div class="wrapper">
+<header class="site-head"><div class="wrap">
+<a class="brand" href="/">G1en</a>
+<nav class="site-nav" aria-label="主导航"><a href="/archives/">文章</a><a href="/tags/">标签</a><a href="/about/">关于</a><a href="/friends/">友链</a><button class="theme" type="button" aria-label="切换到深色">
+<svg class="moon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg>
+<svg class="sun" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1l2 9 9 2-9 2-2 9-2-9-9-2 9-2z"/></svg>
+</button></nav>
+</div></header>
+<main class="main">
+<div class="band narrow"><div class="wrap"><h1>HAMi-core 在 Release 构建下显存限制失效的问题</h1><div class="meta"><time datetime="2026-12-26">2026-12-26</time><span>约 4 分钟</span><a href="/tags/HAMi/">HAMi</a><a href="/tags/CUDA/">CUDA</a></div></div></div>
+<div class="reader">
+<div class="post-toc">
+    <div class="tocbot-list">
+    </div>
+    <div class="tocbot-list-menu">
+        <a class="tocbot-toc-expand" onclick="expand_toc()">展开全部</a>
+        <a onclick="go_top()">回到顶部</a>
+        <a onclick="go_bottom()">跳到底部</a>
+    </div>
+</div>
+
+<script>
+    var tocbot_timer;
+    var DEPTH_MAX = 6; // 为 6 时展开所有
+    var tocbot_default_config = {
+        tocSelector: '.tocbot-list',
+        contentSelector: '.post-content',
+        headingSelector: 'h1, h2, h3, h4, h5',
+        orderedList: false,
+        scrollSmooth: true,
+        onClick: extend_click,
+    };
+
+    function extend_click() {
+        clearTimeout(tocbot_timer);
+        tocbot_timer = setTimeout(function() {
+            tocbot.refresh(obj_merge(tocbot_default_config, {
+                hasInnerContainers: true
+            }));
+        }, 420); // 这个值是由 tocbot 源码里定义的 scrollSmoothDuration 得来的
+    }
+
+    document.ready(function() {
+        tocbot.init(obj_merge(tocbot_default_config, {
+            collapseDepth: 1
+        }));
+    });
+
+    function expand_toc() {
+        var b = document.querySelector('.tocbot-toc-expand');
+        var expanded = b.getAttribute('data-expanded');
+        expanded ? b.removeAttribute('data-expanded') : b.setAttribute('data-expanded', true);
+        tocbot.refresh(obj_merge(tocbot_default_config, {
+            collapseDepth: expanded ? 1 : DEPTH_MAX
+        }));
+        b.innerText = expanded ? '展开全部' : '收起';
+    }
+
+    function go_top() {
+        window.scrollTo(0, 0);
+    }
+
+    function go_bottom() {
+        window.scrollTo(0, document.body.scrollHeight);
+    }
+
+    function obj_merge(target, source) {
+        for (var item in source) {
+            if (source.hasOwnProperty(item)) {
+                target[item] = source[item];
+            }
+        }
+        return target;
+    }
+</script>
+    
+
+    
+    <article class="post-wrap"><details class="outline"><summary>目录</summary><ul><li class="l2"><a href="#为什么会静默失效">为什么会静默失效</a></li><li class="l2"><a href="#为什么只改-dlsym-不够">为什么只改 dlsym 不够</a></li><li class="l2"><a href="#查表时踩到的宏展开陷阱">查表时踩到的宏展开陷阱</a></li><li class="l2"><a href="#本地验证结果">本地验证结果</a></li><li class="l2"><a href="#顺带记一下-GCC-15-的编译报错">顺带记一下 GCC 15 的编译报错</a></li></ul></details>
+<div class="post-content">
+<p>HAMi 做 GPU 显存和算力限制，底层靠的是 HAMi-core 编译出来的 <code>libvgpu.so</code>，通过拦截 CUDA 和 NVML 调用来卡住配额。</p>
+<p>但我自己拿普通的 <code>cmake ..</code> 编译了一版跑起来，发现行为很诡异：库正常加载了，启动日志也照打不误，可设了 2 GB 显存上限，测试程序还是轻轻松松申请到了 3 GB，全程没有任何报错或警告。</p>
+<p>这个问题在 <a href="https://github.com/Project-HAMi/HAMi-core/pull/435">core#435</a> 修掉了，顺带也记一下之前在 Arch Linux 上遇到的 GCC 15 编译问题（<a href="https://github.com/Project-HAMi/HAMi-core/pull/418">core#418</a>）。</p>
+<h2 id="为什么会静默失效"><a href="#为什么会静默失效" class="headerlink" title="为什么会静默失效"></a>为什么会静默失效</h2>
+<p>程序调用 CUDA 接口通常走两条路。一种是编译时直接链接 <code>libcuda.so</code>，运行时通过 <code>LD_PRELOAD</code> 把 <code>libvgpu.so</code> 顶在前面，动态链接器先解析到我们的同名函数。另一种是程序自己用 <code>dlsym</code> 按名字动态查找，这时 <code>libvgpu.so</code> 也会把 <code>dlsym</code> 拦下来，返回自己的 hook。</p>
+<p>不管哪条路，前提都是 <code>libvgpu.so</code> 里的 hook 符号对外可见。翻开 <code>CMakeLists.txt</code> 一看，只要不是 Debug 构建，就会给编译器加上 <code>-fvisibility=hidden</code>，把所有符号默认隐藏。可整个代码库里，显式标记了导出的只有 <code>dlsym</code> 和 <code>vgpu_hostpid_found</code> 两个函数，剩下几百个 CUDA 和 NVML 的 hook 全都没标。</p>
+<p>不用 GPU，直接用 <code>nm</code> 就能看出来：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">nm -D --defined-only libvgpu.so | grep -c <span class="string">&#x27; T cu&#x27;</span></span><br></pre></td></tr></table></figure><p>非 Debug 构建跑出来结果是 0。于是两条拦截路径一起断了：直接链接的程序在 <code>libvgpu.so</code> 里找不到 <code>cuMemAlloc</code>，链接器直接去调真正的 <code>libcuda.so</code>；走 <code>dlsym</code> 的程序进了我们的 <code>dlsym</code> hook，它内部又用系统的 <code>dlsym</code> 去找自己导出的符号，同样找不到，于是也退回原版驱动。找不到 hook 就回退原版原本是为了兼容，结果把整个失效过程藏得严严实实。</p>
+<p>官方的 <code>build.sh</code> 写死了 Debug 构建，所以发布的镜像没踩这个坑，只有自己手动编 Release 的人会中招。</p>
+<h2 id="为什么只改-dlsym-不够"><a href="#为什么只改-dlsym-不够" class="headerlink" title="为什么只改 dlsym 不够"></a>为什么只改 dlsym 不够</h2>
+<p>issue 讨论里有人倾向于一个更轻量的改法：让 <code>dlsym</code> 直接查内部的 hook 表，不依赖符号导出。</p>
+<p>我本地试了一下，只改这一处确实能修好动态查找，但直接链接的程序在 2 GB 限制下照样能申请到 3 GB，因为那条路是动态链接器在做符号解析，根本不走 <code>dlsym</code>。所以两处都得改。</p>
+<p>第一处是把 <code>-fvisibility=hidden</code> 拿掉，换成链接阶段的 version script 来控制导出列表：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line">{</span><br><span class="line">  global:</span><br><span class="line">    dlsym;</span><br><span class="line">    vgpu_hostpid_found;</span><br><span class="line">    cu[A-Z]*;</span><br><span class="line">    nvml[A-Z]*;</span><br><span class="line">  local:</span><br><span class="line">    cuMemoryAllocate;</span><br><span class="line">    cuMemoryFree;</span><br><span class="line">    *;</span><br><span class="line">};</span><br></pre></td></tr></table></figure><p>这里 <code>cuMemoryAllocate</code> 和 <code>cuMemoryFree</code> 需要单独放到 <code>local</code> 里，它们只是内部辅助函数，正好名字也是 <code>cu</code> 开头。没选给每个函数挨个加 visibility 宏，是因为涉及几百个函数改动太大，以后新增 hook 也很容易漏，用脚本按前缀匹配省事得多。</p>
+<p>第二处就是把 <code>dlsym</code> 改成查内部 hook 表。</p>
+<h2 id="查表时踩到的宏展开陷阱"><a href="#查表时踩到的宏展开陷阱" class="headerlink" title="查表时踩到的宏展开陷阱"></a>查表时踩到的宏展开陷阱</h2>
+<p>hook 表里的表项是这样写的：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">DLSYM_HOOK_FUNC(cuDeviceGetUuid);</span><br></pre></td></tr></table></figure><p>乍一看没毛病，但 <code>cuda.h</code> 里用宏做过接口版本映射：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">#</span><span class="comment">define cuDeviceGetUuid cuDeviceGetUuid_v2</span></span><br></pre></td></tr></table></figure><p>CUDA 靠这种方式让旧源码编译后自动调到新版本接口。问题在于 C 预处理器里，带 <code>#</code> 字符串化的宏参数不会展开，导致表里存的名字是 <code>&quot;cuDeviceGetUuid&quot;</code>，但对应的函数指针实际上已经展开成了 <code>cuDeviceGetUuid_v2</code> 的 hook。如果 <code>dlsym</code> 直接拿这个字符串去匹配，调用方想查 v1，拿到的却是 v2。</p>
+<p>解决办法是加一层中转宏，先把参数展开再字符串化：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">#</span><span class="comment">define DLSYM_HOOK_STR(f) #f                  </span><span class="comment">// &quot;cuDeviceGetUuid&quot;</span></span><br><span class="line"><span class="comment">#</span><span class="comment">define DLSYM_HOOK_NAME(f) DLSYM_HOOK_STR(f)  </span><span class="comment">// &quot;cuDeviceGetUuid_v2&quot;</span></span><br></pre></td></tr></table></figure><p>这样 <code>dlsym</code> 按展开后真正对外的名字去匹配，行为和之前的 Debug 构建保持一致；而 <code>cuGetProcAddress</code> 自己会处理版本号，保留原来的匹配方式就行。数了一下，表里受这种宏影响的函数一共有六个。</p>
+<h2 id="本地验证结果"><a href="#本地验证结果" class="headerlink" title="本地验证结果"></a>本地验证结果</h2>
+<p>在笔记本的 RTX 5070 Laptop 上测了一下，设 2 GB 上限，分别用直接链接和 <code>dlsym</code> 方式去申请 3 GiB：</p>
+<table>
+<thead>
+<tr>
+<th>构建</th>
+<th>导出的 <code>cu*</code> / <code>nvml*</code></th>
+<th>程序看到的显存</th>
+<th>动态查找</th>
+<th>直接链接</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>修复前，Release</td>
+<td>0 / 0</td>
+<td>7767 MiB</td>
+<td>放行</td>
+<td>放行</td>
+</tr>
+<tr>
+<td>修复后，Debug</td>
+<td>261 / 244</td>
+<td>2048 MiB</td>
+<td>拒绝</td>
+<td>拒绝</td>
+</tr>
+<tr>
+<td>修复后，Release</td>
+<td>261 / 244</td>
+<td>2048 MiB</td>
+<td>拒绝</td>
+<td>拒绝</td>
+</tr>
+</tbody>
+</table>
+<p>光看显存限制生效还不踏实，怕查表逻辑不小心把别的函数映射歪了。所以我把 <code>libcuda</code> 导出的所有 <code>cu*</code> 加上 hook 表里的符号一共 766 个，挨个过了一遍 <code>dlsym</code>，拿结果和修复前的 Debug 构建逐一对比，全部一致。</p>
+<p>顺便跑了仓库自带的测试，Release 下 49 个测试过了 44 个（修复前是 37 个）。剩下 5 个没过是因为它们直接查了两个内部函数，现在被 version script 隐藏了。CI 里只跑 Debug 构建，不受影响，我在 PR 里把这个情况说明了。</p>
+<h2 id="顺带记一下-GCC-15-的编译报错"><a href="#顺带记一下-GCC-15-的编译报错" class="headerlink" title="顺带记一下 GCC 15 的编译报错"></a>顺带记一下 GCC 15 的编译报错</h2>
+<p>再早一点在 Arch Linux 上编 HAMi-core 的时候，一上来直接爆了 2311 个错，满屏都是：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">error: too many arguments to function</span><br></pre></td></tr></table></figure><p>根因不是代码改坏了，而是编译器升级了。HAMi-core 的 hook 表里函数指针是这么声明的：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">int</span> (*fn)();</span><br></pre></td></tr></table></figure><p>在以前的 C 标准里，空括号表示参数列表未指定，传多少参数都能过；到了 C23，空括号等价于 <code>(void)</code>，也就是不接受任何参数。GCC 15 开始默认用 C23，所有带参数的调用就全报错了。</p>
+<p>最稳妥的处理是在 <code>CMakeLists.txt</code> 里把 C 标准定死：</p>
+<figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">set</span>(<span class="string">CMAKE_C_STANDARD</span> <span class="string">11</span>)</span><br><span class="line"><span class="built_in">set</span>(<span class="string">CMAKE_C_STANDARD_REQUIRED</span> <span class="string">ON</span>)</span><br><span class="line"><span class="built_in">set</span>(<span class="string">CMAKE_C_EXTENSIONS</span> <span class="string">ON</span>)</span><br></pre></td></tr></table></figure><p>没选更新的 C17 是因为项目声明的最低 CMake 版本是 3.18，那个版本还不支持 C17 这个选项，我也专门找了个 3.18.4 编了一遍确认没问题。</p>
+<p>回过头看 <code>core#435</code>，如果当初找不到 hook 符号、退回原版驱动的时候能打一行警告，这种 Release 构建静默失效的问题应该早就被发现了。测这种拦截库还是得真的去触发一次超限分配，光看库有没有加载成功说明不了什么。</p>
+</div>
+<section class="post-copyright"><img src="/images/avatar.webp" width="72" height="72" alt="">
+<div><b>G1en</b><p>边学边记，难免有错。发现问题的话，来 <a href="https://github.com/G1en-114">GitHub</a> 或 <a href="https://x.com/G1ening">X</a> 告诉我。</p>
+<p class="license">转载请注明出处，按 <a href="https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans">CC BY-NC 4.0</a> 许可使用。</p></div></section>
+<nav class="post-nav" aria-label="上下篇"><a class="prev" rel="prev" href="/2026/12/26/hami-core-mask/"><span>较新的一篇</span><b>核心位掩码当核数算：Tecorigin 和 Neuron 的打分 bug</b></a><a class="next" rel="next" href="/2026/05/11/PA1/"><span>较早的一篇</span><b>PA1的实现</b></a></nav>
+</article></div>
+</main>
+<footer class="site-foot"><div class="wrap">
+<span>© G1en，由 <a href="https://hexo.io">Hexo</a> 和 <a href="https://github.com/Siricee/hexo-theme-Chic">Chic</a> 驱动</span>
+<nav aria-label="社交账号"><a href="https://github.com/G1en-114">GitHub</a><a href="https://x.com/G1ening">X</a></nav>
+</div></footer>
+</div>
+</body>
+</html>

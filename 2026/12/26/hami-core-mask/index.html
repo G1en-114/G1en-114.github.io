@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>核心位掩码当核数算：Tecorigin 和 Neuron 的打分 bug | G1en&#x27;s Blog</title>
+<meta name="author" content="G1en">
+<meta name="description" content="HAMi 里太初和 AWS Neuron 用位掩码表示核心占用，但调度打分、监控指标和峰值统计都直接当普通整数算了。">
+<meta property="og:title" content="核心位掩码当核数算：Tecorigin 和 Neuron 的打分 bug | G1en&#x27;s Blog">
+<meta property="og:description" content="HAMi 里太初和 AWS Neuron 用位掩码表示核心占用，但调度打分、监控指标和峰值统计都直接当普通整数算了。">
+<meta property="og:image" content="https://g1en-114.github.io/images/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@G1ening">
+<link rel="canonical" href="https://g1en-114.github.io/2026/12/26/hami-core-mask/">
+<meta property="og:url" content="https://g1en-114.github.io/2026/12/26/hami-core-mask/">
+<link rel="icon" href="/favicon.ico">
+<link rel="preload" href="/fonts/display/core.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="/fonts/display/display.css">
+<link rel="stylesheet" href="/css/site.css">
+<script src="/js/site.js"></script>
+<script src="/js/tocbot.min.js"></script>
+<meta name="generator" content="Hexo">
+</head>
+<body class="inner">
+<script>(function(){var t;try{t=localStorage.theme}catch(e){}
+if(t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches)document.body.classList.add('dark-theme')})()</script>
+<div class="wrapper">
+<header class="site-head"><div class="wrap">
+<a class="brand" href="/">G1en</a>
+<nav class="site-nav" aria-label="主导航"><a href="/archives/">文章</a><a href="/tags/">标签</a><a href="/about/">关于</a><a href="/friends/">友链</a><button class="theme" type="button" aria-label="切换到深色">
+<svg class="moon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg>
+<svg class="sun" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1l2 9 9 2-9 2-2 9-2-9-9-2 9-2z"/></svg>
+</button></nav>
+</div></header>
+<main class="main">
+<div class="band narrow"><div class="wrap"><h1>核心位掩码当核数算：Tecorigin 和 Neuron 的打分 bug</h1><div class="meta"><time datetime="2026-12-26">2026-12-26</time><span>约 3 分钟</span><a href="/tags/HAMi/">HAMi</a><a href="/tags/Kubernetes/">Kubernetes</a></div></div></div>
+<div class="reader">
+<div class="post-toc">
+    <div class="tocbot-list">
+    </div>
+    <div class="tocbot-list-menu">
+        <a class="tocbot-toc-expand" onclick="expand_toc()">展开全部</a>
+        <a onclick="go_top()">回到顶部</a>
+        <a onclick="go_bottom()">跳到底部</a>
+    </div>
+</div>
+
+<script>
+    var tocbot_timer;
+    var DEPTH_MAX = 6; // 为 6 时展开所有
+    var tocbot_default_config = {
+        tocSelector: '.tocbot-list',
+        contentSelector: '.post-content',
+        headingSelector: 'h1, h2, h3, h4, h5',
+        orderedList: false,
+        scrollSmooth: true,
+        onClick: extend_click,
+    };
+
+    function extend_click() {
+        clearTimeout(tocbot_timer);
+        tocbot_timer = setTimeout(function() {
+            tocbot.refresh(obj_merge(tocbot_default_config, {
+                hasInnerContainers: true
+            }));
+        }, 420); // 这个值是由 tocbot 源码里定义的 scrollSmoothDuration 得来的
+    }
+
+    document.ready(function() {
+        tocbot.init(obj_merge(tocbot_default_config, {
+            collapseDepth: 1
+        }));
+    });
+
+    function expand_toc() {
+        var b = document.querySelector('.tocbot-toc-expand');
+        var expanded = b.getAttribute('data-expanded');
+        expanded ? b.removeAttribute('data-expanded') : b.setAttribute('data-expanded', true);
+        tocbot.refresh(obj_merge(tocbot_default_config, {
+            collapseDepth: expanded ? 1 : DEPTH_MAX
+        }));
+        b.innerText = expanded ? '展开全部' : '收起';
+    }
+
+    function go_top() {
+        window.scrollTo(0, 0);
+    }
+
+    function go_bottom() {
+        window.scrollTo(0, document.body.scrollHeight);
+    }
+
+    function obj_merge(target, source) {
+        for (var item in source) {
+            if (source.hasOwnProperty(item)) {
+                target[item] = source[item];
+            }
+        }
+        return target;
+    }
+</script>
+    
+
+    
+    <article class="post-wrap"><details class="outline"><summary>目录</summary><ul><li class="l2"><a href="#打分和监控都算歪了">打分和监控都算歪了</a></li><li class="l2"><a href="#PR-描述说修好了-Neuron其实根本没修到">PR 描述说修好了 Neuron，其实根本没修到</a></li><li class="l2"><a href="#顺手挖出来的峰值统计-bug">顺手挖出来的峰值统计 bug</a></li></ul></details>
+<div class="post-content">
+<p>HAMi 里每张加速卡都有 <code>Usedcores</code> 和 <code>Totalcore</code> 两个 <code>int64</code> 字段。大多数设备插件往里存的是数量，比如总共 100、用了 30。但太初（Tecorigin）和 AWS Neuron 不一样，它们要记录具体占了哪几个核，所以这两个字段里存的其实是位掩码，每一位对应一个核，1 代表占用。</p>
+<p>比如一张 4 核的卡，全部占满是 <code>0b1111</code>（十进制 15）；占了 0、1 号核是 <code>0b0011</code>（3）；占了 2、3 号核是 <code>0b1100</code>（12）。类型都是 <code>int64</code>，代码里不注意很容易直接拿来做算术运算。</p>
+<p>相关 PR 是 <a href="https://github.com/Project-HAMi/HAMi/pull/3667">#3667</a> 和 <a href="https://github.com/Project-HAMi/HAMi/pull/3675">#3675</a>。</p>
+<h2 id="打分和监控都算歪了"><a href="#打分和监控都算歪了" class="headerlink" title="打分和监控都算歪了"></a>打分和监控都算歪了</h2>
+<p>调度器给节点打分的时候，算力使用率直接用 <code>Usedcores / Totalcore</code> 算。放到上面那张 4 核卡上，同样用了 2 个核，占 <code>0b0011</code> 算出来是 <code>3 / 15 = 0.2</code>，占 <code>0b1100</code> 算出来是 <code>12 / 15 = 0.8</code>，而不是正常的 <code>2 / 4 = 0.5</code>。不管是 binpack 还是 spread 策略，两张负载一模一样的卡都会被打成一高一低。</p>
+<p>监控指标也有一样的毛病，名为 <code>ratio</code> 的指标直接把 15、12 这种原始掩码吐出来了。</p>
+<p>其实代码库里早就有现成的抽象。用掩码的后端实现了 <code>CoreMaskAccounting</code> 接口，能把掩码换算成实际核数，配额统计那边已经在用了，只是打分和监控漏掉了。于是我加了个小辅助函数：</p>
+<figure class="highlight go"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">func</span> CoreCount(devType <span class="keyword">string</span>, cores <span class="keyword">int64</span>) <span class="keyword">int64</span> {</span><br><span class="line">	<span class="keyword">if</span> accounting, ok := GetDevices()[devType].(CoreMaskAccounting); ok {</span><br><span class="line">		<span class="keyword">return</span> accounting.CountAllocatedCores(cores)</span><br><span class="line">	}</span><br><span class="line">	<span class="keyword">return</span> cores</span><br><span class="line">}</span><br></pre></td></tr></table></figure><p>实现了接口的就数二进制里有几个 1，没实现的原样返回，其他厂商不受影响。</p>
+<h2 id="PR-描述说修好了-Neuron其实根本没修到"><a href="#PR-描述说修好了-Neuron其实根本没修到" class="headerlink" title="PR 描述说修好了 Neuron，其实根本没修到"></a>PR 描述说修好了 Neuron，其实根本没修到</h2>
+<p><a href="https://github.com/Project-HAMi/HAMi/pull/3667">#3667</a> 提上去的时候，我在描述里写的是同时修复了 Tecorigin 和 AWS Neuron 的打分。维护者 <a href="https://github.com/moezdil">@moezdil</a> 把分支拉到本地跑了一遍，回来留言说 Neuron 压根没修好：Neuron 上报的显存一直是 0，所以还没走到 <code>CoreCount</code>，两个打分函数就已经直接返回 0 了。对方用 <code>00</code>、<code>01</code>、<code>11</code> 几个掩码测了一圈，打出来的分数全都是 0，跟 master 上没区别。</p>
+<p>翻回去一看，函数开头确实有这么一行防除零的判断：</p>
+<figure class="highlight go"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> total == <span class="number">0</span> || totalCore == <span class="number">0</span> || totalMem == <span class="number">0</span> {</span><br><span class="line">	ns.Score = <span class="number">0</span></span><br><span class="line">	<span class="keyword">return</span></span><br><span class="line">}</span><br></pre></td></tr></table></figure><p>Neuron 不上报显存，<code>totalMem</code> 永远是 0，直接在这里短路退出了，后面掩码算得再准也白搭。我自己的单测之所以没拦住，是因为构造测试数据的时候顺手给 Neuron 的卡填了个非零显存，相当于测了一张现实里不存在的卡。</p>
+<p>改起来倒不复杂，显存为 0 时只跳过显存这一项，不要把整个节点分数归零：</p>
+<figure class="highlight go"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">memScore := <span class="keyword">float32</span>(<span class="number">0</span>)</span><br><span class="line"><span class="keyword">if</span> totalMem &gt; <span class="number">0</span> {</span><br><span class="line">	memScore = <span class="keyword">float32</span>(usedMem) / <span class="keyword">float32</span>(totalMem)</span><br><span class="line">}</span><br><span class="line">ns.Score = <span class="keyword">float32</span>(util.Weight) * (useScore + coreScore + memScore)</span><br></pre></td></tr></table></figure><p>同时补了一组 <code>totalMem == 0</code> 的单测，贴着真实设备的上报行为来测。</p>
+<p>那次评审里还指出了监控的另一个边界情况：算使用率百分比需要查这张卡的总核数，但如果节点刚被删掉、Pod 的记录还没来得及清，设备信息就查不到了。旧逻辑在这种情况下会把原始掩码（比如 12）直接当百分比上报。后来改成查不到总核数干脆不上报这条指标，总比吐一个看着像正常值其实完全错的数据强。</p>
+<h2 id="顺手挖出来的峰值统计-bug"><a href="#顺手挖出来的峰值统计-bug" class="headerlink" title="顺手挖出来的峰值统计 bug"></a>顺手挖出来的峰值统计 bug</h2>
+<p>评审 <code>#3667</code> 的时候，维护者还顺便指出 <code>updatePeakUsage</code> 也在直接比较掩码大小，让我单独提个 issue 跟进，修复就是后来的 <a href="https://github.com/Project-HAMi/HAMi/pull/3675">#3675</a>。</p>
+<p>一个 Pod 如果同时有 init 容器和业务容器，调度器要算整个生命周期里的资源峰值。旧代码直接对两个阶段的值取 <code>max</code>，放到位掩码上就出问题了：比如 init 容器占了 <code>0b0111</code>（3 个核，值 7），业务容器占了 <code>0b1000</code>（1 个核，值 8），取最大值得到 <code>0b1000</code>，只剩 1 个核。</p>
+<p>而且这里就算先转成核数再取最大值也不对。两个阶段用的是不同的核，3 和 1 取最大是 3，但实际上这 4 个核全都被这个 Pod 占过。位掩码合并应该用按位或（<code>0b0111 | 0b1000 = 0b1111</code>），不能取最大值。<code>#3675</code> 就是把这块改成了按位或。</p>
+<p>两个 PR 改完之后感觉最明显的一点，还是单测里的假数据不能随手填。这次要不是维护者拉分支下去按 Neuron 的真实上报跑了一遍，我都不知道自己测的是一张根本不存在的卡。</p>
+</div>
+<section class="post-copyright"><img src="/images/avatar.webp" width="72" height="72" alt="">
+<div><b>G1en</b><p>边学边记，难免有错。发现问题的话，来 <a href="https://github.com/G1en-114">GitHub</a> 或 <a href="https://x.com/G1ening">X</a> 告诉我。</p>
+<p class="license">转载请注明出处，按 <a href="https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans">CC BY-NC 4.0</a> 许可使用。</p></div></section>
+<nav class="post-nav" aria-label="上下篇"><a class="prev" rel="prev" href="/2026/12/26/hami-cambricon-node-lock/"><span>较新的一篇</span><b>寒武纪节点锁的几个并发 bug</b></a><a class="next" rel="next" href="/2026/12/26/hami-core-release-build/"><span>较早的一篇</span><b>HAMi-core 在 Release 构建下显存限制失效的问题</b></a></nav>
+</article></div>
+</main>
+<footer class="site-foot"><div class="wrap">
+<span>© G1en，由 <a href="https://hexo.io">Hexo</a> 和 <a href="https://github.com/Siricee/hexo-theme-Chic">Chic</a> 驱动</span>
+<nav aria-label="社交账号"><a href="https://github.com/G1en-114">GitHub</a><a href="https://x.com/G1ening">X</a></nav>
+</div></footer>
+</div>
+</body>
+</html>
